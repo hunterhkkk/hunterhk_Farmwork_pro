@@ -1,8 +1,8 @@
-# HunterHK - 红队自动渗透工具框架
+# Hunterhk_Farmwork_pro - 红队自动渗透工具框架专业版
 
 <div align="center">
 
-**v2.0** - 企业级红队自动化渗透测试平台
+**Hunterhk_Farmwork_pro** - 自动化渗透测试平台专业版
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/)
