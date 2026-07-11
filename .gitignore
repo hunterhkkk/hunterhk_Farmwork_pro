@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+
+# 配置文件 (包含API密钥)
+config/config.json
+
+# 日志文件
+logs/
+*.log
+
+# 输出文件
+output/
+
+# 测试文件
+test_*.py
+*_test.py
+examples.py
+*_target.py
+
+# 模型文件
+models/*.pkl
+models/*.pt
+models/*.h5
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 虚拟环境
+venv/
+env/
+.venv/
+
+# 二进制工具 (体积过大)
+modules/Nmap/
+modules/Mimikatz/
+modules/CrackMapExecWin/
+modules/JuicyPotato/
+modules/hashcat/
+modules/john-the-ripper/
+modules/thc-hydra/
+modules/netcat/
+modules/aircrack-ng/
+modules/powershellexploit/
+modules/luckystrike/
+modules/Invoke-Obfuscation/
+
+# 敏感数据
+data/secure_config.enc
+data/current_key.json
+data/*.db
+data/*.sqlite
+data/files/
+
+# C 扩展编译产物
+core/*.pyd
+core/*.so
+core/build/
+core/dist/
+
+# 打包文件
+build/
+dist/
+*.spec
+wixobj/
+installer_temp/
