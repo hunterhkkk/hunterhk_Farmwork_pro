@@ -15,7 +15,9 @@
 ## Overview
 
 HunterHK is a powerful red team automated penetration testing framework that integrates multiple security testing tools, providing intelligent attack path planning, real-time status monitoring, and knowledge base accumulation capabilities.
-
+##Notice
+Please download other tools in https://wwbcg.lanzoup.com/i5WYm3vshzqb
+password:68nD
 ## Core Features
 
 ### 1. ToolCall Observability System
