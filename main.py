@@ -1846,7 +1846,6 @@ def main():
             # 清理临时文件
             if temp_key_file and os.path.exists(temp_key_file.name):
                 os.unlink(temp_key_file.name)
-
             if success:
                 if RICH_AVAILABLE:
                     console.print("[bold green][OK] 密钥已成功发送到虚拟机[/bold green]")
