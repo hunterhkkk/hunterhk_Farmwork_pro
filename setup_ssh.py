@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-HunterHK SSH 配置工具 (通用版)
-- 支持命令行参数，适配不同用户的主机
-- 生成 SSH 密钥对并部署公钥到远程服务器
-- 保存加密的虚拟机配置
+HunterHK 激活服务器配置工具 (通用版)
+- 配置激活服务器连接信息（SSH 密钥 + 加密存储）
+- 测试从服务器拉取密钥文件是否正常
 
 用法:
-  python setup_ssh.py <主机IP> <用户名> <密码> [远程目录]
+  python setup_ssh.py <服务器IP> <用户名> <密码> [远程目录]
 
 示例:
   python setup_ssh.py 47.108.116.85 hk Lm327712
@@ -50,7 +49,6 @@ def generate_ssh_key(private_key, public_key):
 
     if result.returncode == 0:
         print(f"[+] 密钥已生成: {private_key}")
-        print(f"[+] 公钥: {public_key}")
         return True
     else:
         print(f"[!] 密钥生成失败: {result.stderr}")
@@ -60,7 +58,7 @@ def generate_ssh_key(private_key, public_key):
 def deploy_public_key(host, username, password, pub_key_path, remote_keycode_dir):
     """将公钥部署到远程服务器"""
     pub_key = pub_key_path.read_text().strip()
-    print(f"[*] 公钥指纹: {pub_key[:60]}...")
+    print(f"[*] 公钥: {pub_key[:60]}...")
 
     ssh = paramiko.SSHClient()
     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -86,7 +84,6 @@ def deploy_public_key(host, username, password, pub_key_path, remote_keycode_dir
         ]
 
         print("[*] 配置远程服务器...")
-        # 使用 exec_command 逐条执行
         for cmd in commands:
             stdin, stdout, stderr = ssh.exec_command(cmd)
             exit_code = stdout.channel.recv_exit_status()
@@ -94,7 +91,7 @@ def deploy_public_key(host, username, password, pub_key_path, remote_keycode_dir
             if exit_code != 0 and err and "cannot" not in err.lower():
                 print(f"  [WARN] {err}")
 
-        print("[+] SSH 公钥已添加到远程服务器")
+        print("[+] SSH 公钥已部署到远程服务器")
 
         # 测试密钥认证
         print("[*] 测试密钥认证...")
@@ -124,10 +121,10 @@ def deploy_public_key(host, username, password, pub_key_path, remote_keycode_dir
 
 
 def save_config(host, username, private_key_path, password):
-    """保存加密的虚拟机配置"""
+    """保存加密的服务器配置"""
     from hunterhk.core.secure_config import save_vm_config
 
-    print("\n[*] 保存加密的虚拟机配置...")
+    print("\n[*] 保存加密的服务器配置...")
 
     if save_vm_config(
         host=host,
@@ -138,41 +135,44 @@ def save_config(host, username, private_key_path, password):
         from hunterhk.core.secure_config import load_vm_config
         loaded = load_vm_config()
         if loaded:
-            print("[+] 虚拟机配置已加密保存")
-            print(f"    Host: {loaded.get('vm_host')}")
-            print(f"    User: {loaded.get('vm_username')}")
-            print(f"    私钥长度: {len(loaded.get('vm_ssh_key', ''))} 字符")
-            print(f"    密码回退: {'已配置' if loaded.get('vm_password') else '未配置'}")
+            print("[+] 服务器配置已加密保存")
+            print(f"    激活服务器: {loaded.get('vm_host')}")
+            print(f"    用户名:     {loaded.get('vm_username')}")
+            print(f"    私钥长度:   {len(loaded.get('vm_ssh_key', ''))} 字符")
+            print(f"    密码回退:   {'已配置' if loaded.get('vm_password') else '未配置'}")
             return True
 
     print("[!] 配置保存失败")
     return False
 
 
-def test_sftp(host, username, password, remote_dir, private_key_path):
-    """测试 SFTP 文件传输"""
+def test_activation(host, username, password, remote_dir, private_key_path):
+    """测试激活流程 — 从服务器拉取密钥"""
     from hunterhk.core.key_manager import KeyManager
-    from datetime import datetime
 
-    print("\n[*] 测试 SFTP 传输...")
+    print("\n[*] 测试激活流程 (从服务器拉取密钥)...")
 
     manager = KeyManager()
-    test_content = f"HunterHK SFTP Test - {datetime.now().isoformat()}"
+    local_ips = manager.get_all_local_ips()
+    print(f"  本机 IP: {local_ips}")
 
-    result = manager.send_via_sftp(
-        key=test_content,
+    key_filename = str(private_key_path) if private_key_path.exists() else ""
+
+    result = manager.fetch_key_from_server(
         host=host,
         username=username,
         password=password,
-        remote_path=remote_dir,
-        key_filename=str(private_key_path),
+        key_filename=key_filename,
+        remote_dir=remote_dir,
     )
 
     if result:
-        print("[+] SFTP 传输测试成功！")
+        matched_ip = result.get('matched_ip', '?')
+        print(f"[+] 激活测试成功！匹配到 IP: {matched_ip}")
         return True
     else:
-        print("[!] SFTP 传输测试失败（程序运行时可能使用 SCP 回退）")
+        print("[!] 未找到匹配本机 IP 的密钥文件")
+        print(f"    请确保服务器 {remote_dir}/ 目录下有 <本机IP>.key 文件")
         return False
 
 
@@ -181,7 +181,7 @@ def main():
     if len(sys.argv) < 4:
         print(__doc__)
         print("\n交互式模式:")
-        host = input("主机 IP: ").strip()
+        host = input("服务器 IP: ").strip()
         username = input("SSH 用户名: ").strip()
         password = getpass.getpass("SSH 密码: ").strip()
         remote_dir = input("远程密钥目录 [/home/hk/keycode]: ").strip()
@@ -201,9 +201,9 @@ def main():
     private_key, public_key = get_ssh_key_paths()
 
     print("=" * 60)
-    print("  HunterHK SSH 配置工具")
+    print("  HunterHK 激活服务器配置工具")
     print("=" * 60)
-    print(f"  目标主机:    {host}")
+    print(f"  激活服务器:  {host}")
     print(f"  用户名:      {username}")
     print(f"  远程目录:    {remote_dir}")
     print(f"  SSH 私钥:   {private_key}")
@@ -220,13 +220,13 @@ def main():
         print("\n[!] 公钥部署失败，终止")
         sys.exit(1)
 
-    # 步骤 3: 保存配置（含密码，用于 SFTP 回退认证）
+    # 步骤 3: 保存配置（含密码用于回退认证）
     if not save_config(host, username, private_key, password):
         print("\n[!] 配置保存失败")
         sys.exit(1)
 
-    # 步骤 4: 测试 SFTP
-    test_sftp(host, username, password, remote_dir, private_key)
+    # 步骤 4: 测试激活流程
+    test_activation(host, username, password, remote_dir, private_key)
 
     print("\n" + "=" * 60)
     print("  [OK] 配置完成！")
@@ -239,8 +239,11 @@ def main():
     - 远程密钥目录: {remote_dir}
     - 加密配置: 已保存
 
+  现在可以启动 main.py 进行激活:
+    python main.py
+
   其他用户配置:
-    python setup_ssh.py <主机IP> <用户名> <密码> [远程目录]
+    python setup_ssh.py <服务器IP> <用户名> <密码> [远程目录]
 """)
 
 

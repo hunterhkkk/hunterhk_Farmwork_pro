@@ -1705,174 +1705,157 @@ class HunterHKShell(cmd.Cmd):
         print("输入 'help' 查看可用命令")
 
 
-def verify_key_prompt(key_manager) -> bool:
-    """密钥验证提示
-    
+def activate_from_server(key_manager) -> bool:
+    """从服务器拉取密钥并验证激活
+
     Returns:
-        验证是否通过
+        激活是否成功
     """
+    from hunterhk.core.secure_config import load_vm_config
+
+    # 加载服务器配置
+    vm_config = load_vm_config()
+    if not vm_config:
+        if RICH_AVAILABLE:
+            console.print()
+            console.print("[bold red][ERROR] 未找到服务器配置[/bold red]")
+            console.print("[dim]请先运行配置工具: python setup_ssh.py <主机IP> <用户名> <密码>[/dim]")
+        else:
+            print("\n[!] 未找到服务器配置")
+            print("请先运行: python setup_ssh.py <主机IP> <用户名> <密码>")
+        return False
+
+    HOST = vm_config.get("vm_host", "")
+    USER = vm_config.get("vm_username", "")
+    PASS = vm_config.get("vm_password", "")
+    SSH_KEY = vm_config.get("vm_ssh_key", "")
+
+    if not HOST or not USER:
+        if RICH_AVAILABLE:
+            console.print("[bold red][ERROR] 服务器配置不完整[/bold red]")
+        else:
+            print("[!] 服务器配置不完整")
+        return False
+
+    # 创建临时私钥文件
+    import tempfile
+    tmp_key = None
+    if SSH_KEY:
+        tmp_key = tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='_ssh_key')
+        tmp_key.write(SSH_KEY)
+        tmp_key.close()
+        import os
+        os.chmod(tmp_key.name, 0o600)
+
+    # 从服务器拉取密钥
     if RICH_AVAILABLE:
-        console.print("\n[bold yellow][SECURITY] HunterHK 安全验证[/bold yellow]")
-        console.print("[dim]请输入启动密钥以继续[/dim]\n")
-        
-        max_attempts = 3
-        for attempt in range(1, max_attempts + 1):
-            key = Prompt.ask(f"[cyan]密钥 (尝试 {attempt}/{max_attempts})[/cyan]", password=True)
-            
-            if key_manager.verify_key(key):
-                console.print("\n[bold green][OK] 验证成功！[/bold green]\n")
-                key_manager.mark_as_used()
-                return True
-            else:
-                if attempt < max_attempts:
-                    console.print(f"[red][ERROR] 密钥错误，请重试[/red]\n")
-                else:
-                    console.print(f"\n[bold red][ERROR] 验证失败次数过多，程序退出[/bold red]\n")
-        
-        return False
+        console.print(f"\n[dim][*] 正在连接激活服务器 {HOST}...[/dim]")
     else:
-        print("\n" + "="*60)
-        print("  [SECURITY] HunterHK 安全验证")
-        print("="*60)
-        print("请输入启动密钥以继续\n")
-        
-        max_attempts = 3
-        for attempt in range(1, max_attempts + 1):
-            key = input(f"密钥 (尝试 {attempt}/{max_attempts}): ").strip()
-            
-            if key_manager.verify_key(key):
-                print("\n[+] 验证成功！\n")
-                key_manager.mark_as_used()
-                return True
-            else:
-                if attempt < max_attempts:
-                    print("[!] 密钥错误，请重试\n")
-                else:
-                    print("\n[!] 验证失败次数过多，程序退出\n")
-        
+        print(f"\n[*] 正在连接激活服务器 {HOST}...")
+
+    try:
+        remote_key = key_manager.fetch_key_from_server(
+            host=HOST,
+            username=USER,
+            password=PASS,
+            key_filename=tmp_key.name if tmp_key else "",
+            remote_dir="/home/hk/keycode",
+        )
+    except Exception as e:
+        if RICH_AVAILABLE:
+            console.print(f"[bold red][ERROR] 连接服务器失败: {e}[/bold red]")
+        else:
+            print(f"[!] 连接服务器失败: {e}")
+        remote_key = None
+    finally:
+        if tmp_key and os.path.exists(tmp_key.name):
+            import os as _os
+            _os.unlink(tmp_key.name)
+
+    if not remote_key:
+        if RICH_AVAILABLE:
+            console.print()
+            console.print("[bold yellow][WARN] 未找到本机对应的激活密钥[/bold yellow]")
+            console.print(f"[dim]请确认服务器 {HOST}:/home/hk/keycode/ 目录下有本机 IP 对应的 .key 文件[/dim]")
+        else:
+            print(f"\n[!] 未找到本机对应的激活密钥")
+            print(f"请确认服务器 {HOST}:/home/hk/keycode/ 目录下有本机 IP 对应的 .key 文件")
         return False
+
+    matched_ip = remote_key.get('matched_ip', '?')
+    stored_hash = remote_key.get('key_hash')
+    salt = remote_key.get('salt')
+
+    if not stored_hash or not salt:
+        if RICH_AVAILABLE:
+            console.print("[bold red][ERROR] 服务器密钥文件格式错误[/bold red]")
+        else:
+            print("[!] 服务器密钥文件格式错误")
+        return False
+
+    # 用户输入激活密钥（最多 3 次）
+    if RICH_AVAILABLE:
+        console.print(f"\n[bold cyan][ACTIVATE] 请输入激活密钥[/bold cyan]")
+        console.print(f"[dim]匹配本机 IP: {matched_ip}[/dim]")
+        console.print(f"[dim]密钥来源: {HOST}:/home/hk/keycode/{matched_ip}.key[/dim]\n")
+    else:
+        print(f"\n请输入激活密钥 (本机 IP: {matched_ip})")
+
+    max_attempts = 3
+    for attempt in range(1, max_attempts + 1):
+        if RICH_AVAILABLE:
+            key = Prompt.ask(f"[cyan]激活密钥 (尝试 {attempt}/{max_attempts})[/cyan]", password=True)
+        else:
+            key = input(f"激活密钥 (尝试 {attempt}/{max_attempts}): ").strip()
+            if not RICH_AVAILABLE:
+                pass  # 已 strip
+
+        key = key.strip()
+
+        if key_manager.compare_key(key, stored_hash, salt):
+            # 验证成功 — 保存哈希到本地
+            key_manager.save_key_hash(key)
+            key_manager.mark_as_used()
+
+            if RICH_AVAILABLE:
+                console.print("\n[bold green][OK] 激活成功！[/bold green]\n")
+            else:
+                print("\n[+] 激活成功！\n")
+            return True
+        else:
+            if RICH_AVAILABLE:
+                console.print(f"[red][ERROR] 密钥错误[/red]\n")
+            else:
+                print("[!] 密钥错误\n")
+
+    if RICH_AVAILABLE:
+        console.print(f"\n[bold red][ERROR] 验证失败次数过多，程序退出[/bold red]\n")
+    else:
+        print("\n[!] 验证失败次数过多，程序退出\n")
+
+    return False
 
 
 def main():
-    """主函数 - 首次启动生成密钥并发送，后续启动直接进入CLI"""
-    from hunterhk.core.key_manager import KeyManager
-    
+    """主函数 - 连接服务器验证激活密钥"""
+    from hunterhk.core.key_manager import KeyManager, fetch_activation_key
+
     # 初始化密钥管理器
     key_manager = KeyManager()
-    
-    # 检查是否已有密钥
-    current_key = key_manager.load_key()
-    
-    if not current_key:
-        # 首次启动：生成新密钥并发送到虚拟机
-        if RICH_AVAILABLE:
-            console.print("\n[bold cyan][KEY] 首次启动 - 生成启动密钥[/bold cyan]\n")
-        else:
-            print("\n[+] 首次启动 - 生成启动密钥\n")
-        
-        key = key_manager.generate_key(length=100, group_size=4)
-        key_manager.save_key(key)
-        
-        # 不显示密钥，提示用户从虚拟机获取
-        if RICH_AVAILABLE:
-            console.print("[bold yellow]密钥已生成并发送到虚拟机[/bold yellow]")
-            console.print("[dim]请从 /home/hk/keycode/ 目录获取密钥[/dim]\n")
-        else:
-            print("[*] 密钥已生成并发送到虚拟机")
-            print("请从 /home/hk/keycode/ 目录获取密钥\n")
-        
-        # 尝试发送到远程服务器
-        try:
-            from hunterhk.core.key_manager import auto_send_key_to_ubuntu
-            from hunterhk.core.secure_config import load_vm_config
 
-            # 从加密配置加载虚拟机信息
-            vm_config = load_vm_config()
-            if not vm_config:
-                if RICH_AVAILABLE:
-                    console.print("[bold yellow][WARN] 未找到虚拟机配置[/bold yellow]")
-                    console.print("[dim]请先运行 setup_ssh.py 配置虚拟机连接:[/dim]")
-                    console.print("[dim]  python setup_ssh.py <主机IP> <用户名> <密码> [远程目录][/dim]")
-                else:
-                    print("[!] 未找到虚拟机配置")
-                    print("请先运行: python setup_ssh.py <主机IP> <用户名> <密码> [远程目录]")
-                # 不返回 False，允许用户继续进入 CLI
-                if not verify_key_prompt(key_manager):
-                    sys.exit(1)
-                shell = HunterHKShell()
-                shell.cmdloop()
-                return
-
-            UBUNTU_HOST = vm_config.get("vm_host", "")
-            UBUNTU_USER = vm_config.get("vm_username", "")
-            SSH_KEY_CONTENT = vm_config.get("vm_ssh_key", "")
-            VM_PASSWORD = vm_config.get("vm_password", "")
-
-            if not UBUNTU_HOST or not UBUNTU_USER:
-                if RICH_AVAILABLE:
-                    console.print("[bold red][ERROR] 虚拟机配置不完整[/bold red]")
-                else:
-                    print("[!] 虚拟机配置不完整")
-                return False
-
-            # 创建临时密钥文件
-            import tempfile
-            temp_key_file = None
-            if SSH_KEY_CONTENT:
-                temp_key_file = tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='_ssh_key')
-                temp_key_file.write(SSH_KEY_CONTENT)
-                temp_key_file.close()
-                # 设置正确的文件权限（仅所有者可读写）
-                import os
-                os.chmod(temp_key_file.name, 0o600)
-
-            if RICH_AVAILABLE:
-                console.print(f"\n[dim]正在发送密钥到 {UBUNTU_HOST}...[/dim]")
-                if VM_PASSWORD:
-                    console.print("[dim]认证策略: 私钥优先 + 密码回退[/dim]")
-            else:
-                print(f"\n[*] 正在发送密钥到 {UBUNTU_HOST}...")
-
-            # 发送密钥（私钥优先，密码回退）
-            success = auto_send_key_to_ubuntu(
-                key=key,
-                host=UBUNTU_HOST,
-                username=UBUNTU_USER,
-                password=VM_PASSWORD or None,
-                remote_path="/home/hk/keycode",
-                key_filename=temp_key_file.name if temp_key_file else None
-            )
-
-            # 清理临时文件
-            if temp_key_file and os.path.exists(temp_key_file.name):
-                os.unlink(temp_key_file.name)
-            if success:
-                if RICH_AVAILABLE:
-                    console.print("[bold green][OK] 密钥已成功发送到虚拟机[/bold green]")
-                else:
-                    print("[+] 密钥已成功发送到虚拟机")
-            else:
-                if RICH_AVAILABLE:
-                    console.print("[bold yellow][WARN] 密钥发送失败，请手动复制[/bold yellow]")
-                else:
-                    print("[!] 密钥发送失败，请手动复制")
-        except Exception as e:
-            if RICH_AVAILABLE:
-                console.print(f"[bold red][ERROR] 发送密钥时出错: {e}[/bold red]")
-            else:
-                print(f"[!] 发送密钥时出错: {e}")
-        
-        # 首次启动需要验证密钥
-        if not verify_key_prompt(key_manager):
-            sys.exit(1)
-    else:
-        # 后续启动：直接进入CLI，不需要密钥验证
+    # 检查是否已激活
+    if key_manager.is_activated():
+        # 已激活 — 直接进入 CLI
         if RICH_AVAILABLE:
             console.print("\n[dim]HunterHK 启动中...[/dim]\n")
         else:
             print("\n[*] HunterHK 启动中...\n")
-    
-    # 直接启动 CLI，不需要密钥验证
+    else:
+        # 未激活 — 从服务器拉取密钥验证
+        if not activate_from_server(key_manager):
+            sys.exit(1)
+
+    # 启动 CLI
     shell = HunterHKShell()
     shell.cmdloop()
 
